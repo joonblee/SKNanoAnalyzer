@@ -56,6 +56,8 @@ Usage: source run.sh [options]     (bash run.sh also works)
                       MuonIDEfficiency and TriggerEfficiency are also accepted.
   --top-pt-reweight [true|false]   Optional ttbar-only study (default: false)
   --no-top-pt-reweight            Explicitly disable the study
+  --cutflow                      Submit all signal masses from pre-skim inputs
+  --jet-veto-map-study           Submit paired map on/off for DY MC
   --dry-run                      Print commands without building/submitting
   -h, --help
 Examples:
@@ -76,6 +78,8 @@ while (( $# )); do
       if [[ "${2:-}" == "true" || "${2:-}" == "false" ]]; then top_pt_reweight="$2"; shift; fi
       shift ;;
     --no-top-pt-reweight) top_pt_reweight=false; shift ;;
+    cutflow|--cutflow) flag_selection="Cutflow"; shift ;;
+    --jet-veto-map-study) flag_selection="JetVetoMapStudy"; shift ;;
     --dry-run) dry_run=true; shift ;;
     -h|--help) print_usage; exit 0 ;;
     *) echo "[ERROR] Unknown option: $1" >&2; print_usage; exit 2 ;;
@@ -103,7 +107,8 @@ for selection in "${selections[@]}"; do
   case "$selection" in
     nominal|Nominal) expanded=("") ;;
     all) expanded=("" "RunSyst" "RunXSecSyst") ;;
-    RunSyst|RunXSecSyst|MuonIDEfficiency|TriggerEfficiency) expanded=("$selection") ;;
+    cutflow) expanded=("Cutflow") ;;
+    Cutflow|JetVetoMapStudy|RunSyst|RunXSecSyst|MuonIDEfficiency|TriggerEfficiency) expanded=("$selection") ;;
     *) echo "[ERROR] Unknown flag: $selection" >&2; exit 2 ;;
   esac
   for flag in "${expanded[@]}"; do
@@ -212,6 +217,28 @@ for trig in "${TriggerSets[@]}"; do
     for flag in "${flags[@]}"; do
 
       cmd_common=(SKNano.py -a "$analysis" -e "$era" -n "$nBatch" --nmax 4000)
+
+      if [[ "$flag" == "Cutflow" || "$flag" == "JetVetoMapStudy" ]]; then
+        if [[ -n "$batchname" ]]; then cmd_common+=(--batchname "$batchname"); fi
+      fi
+      if [[ "$flag" == "Cutflow" ]]; then
+        if [[ ! -s "$signalset" ]]; then
+          echo "[ERROR] Missing pre-skim signal sample list: $signalset" >&2
+          exit 2
+        fi
+        sig_input=$(list_to_input "$signalset" "")
+        if [[ -z "$sig_input" ]]; then echo "[ERROR] Empty signal list: $signalset" >&2; exit 2; fi
+        submit_job "log/submit_${era}_Cutflow.log" "${cmd_common[@]}" \
+          --userflags Cutflow "${extra_args[@]}" -i "$sig_input"
+        continue
+      fi
+      if [[ "$flag" == "JetVetoMapStudy" ]]; then
+        dy_input=$(awk '/^[[:space:]]*DYJets(10to50)?[[:space:]]*$/ {print $1}' "$mcset" | paste -sd, -)
+        if [[ -z "$dy_input" ]]; then echo "[ERROR] No nominal DY samples in $mcset" >&2; exit 2; fi
+        submit_job "log/submit_${era}_JetVetoMapStudy.log" "${cmd_common[@]}" \
+          --userflags JetVetoMapStudy "${extra_args[@]}" -i "$dy_input"
+        continue
+      fi
 
       # Submit only the POWHEG ttbar samples for the optional study.
       # Keep all ordinary production branches below unchanged.

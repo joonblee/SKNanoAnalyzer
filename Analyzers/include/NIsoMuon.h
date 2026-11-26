@@ -54,10 +54,21 @@ private:
     AnalysisMode analysisMode;
     bool runSyst;
     bool runXSecSyst;
+    bool runCutflow = false;
+    bool runJetVetoStudy = false;
     RVec<TString> highPtMuonTriggers;
     RVec<TString> triggerSFCoveredPaths;
     RVec<TString> highPtEfficiencyTriggers;
     RVec<TString> isolatedMuonTriggers;
+    bool fiducialEvent = false;
+    float truthDimuonPt = 0.f;
+    float truthDimuonJetDR = -1.f;
+
+    void FillRecoCutflow(int step);
+    void FillFiducialTruth(const RVec<Gen> &particles, const RVec<GenJet> &jets);
+    void FillFiducialReco(float dimuonMass, float weight, float lumi);
+    void FillTruthMap(const TString &name, float weight);
+
     TString run2TriggerSFKey;
     std::unique_ptr<correction::CorrectionSet> run3MuonZCorrections; //!
     std::unique_ptr<correction::CorrectionSet> run3HighPtMuonCorrections; //!

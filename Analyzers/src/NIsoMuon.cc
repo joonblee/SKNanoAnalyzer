@@ -1,4 +1,5 @@
 #include "NIsoMuon.h"
+#include "NIsoMuonCutflow.h"
 
 #include <algorithm>
 #include <array>
@@ -302,6 +303,13 @@ void NIsoMuon::initializeAnalyzer() {
 
     runSyst = HasFlag("RunSyst");
     runXSecSyst = HasFlag("RunXSecSyst");
+    runCutflow = HasFlag("Cutflow");
+    runJetVetoStudy = HasFlag("JetVetoMapStudy");
+    if ((runCutflow || runJetVetoStudy) &&
+        (IsDATA || runSyst || runXSecSyst || (runCutflow && runJetVetoStudy) ||
+         analysisMode != AnalysisMode::NIsoDimuon)) {
+        throw std::runtime_error("Cutflow and JetVetoMapStudy require separate nominal MC jobs");
+    }
 
     if (IsDATA && (runSyst || runXSecSyst)) {
         std::cerr << "[NIsoMuon::initializeAnalyzer] RunSyst and RunXSecSyst are "
@@ -757,8 +765,7 @@ void NIsoMuon::RunVariation(
         kMuonEta
     );
     std::sort(muons.begin(), muons.end(), PtComparing);
-    if (muons.size() < 2) return;
-    if (!(muons[0].Pt() > kLeadingMuonPt)) return;
+    if (!runCutflow && (muons.size() < 2 || !(muons[0].Pt() > kLeadingMuonPt))) return;
 
     RVec<Jet> jets = SelectJets(
         shiftedJets,
@@ -767,7 +774,8 @@ void NIsoMuon::RunVariation(
         kJetEta
     );
     std::sort(jets.begin(), jets.end(), PtComparing);
-    if (jets.empty()) return;
+
+    if (!runCutflow && jets.empty()) return;
 
     RVec<Jet> mediumBJets;
     bool hasLooseBJet = false;
@@ -778,6 +786,17 @@ void NIsoMuon::RunVariation(
         if (score > deepJetMediumWP) mediumBJets.push_back(jet);
         if (score > deepJetLooseWP) hasLooseBJet = true;
     }
+
+    if (runCutflow) {
+        const int lastStep = NIsoMuonCutflow::CutflowStep(
+            jets, mediumBJets, muons, kTagJetDR, kMuonJetDR,
+            kLeadingMuonPt, kPairMassCut, true);
+        for (int step = 2; step <= lastStep; ++step) {
+            FillRecoCutflow(step);
+        }
+    }
+
+    if (jets.empty() || muons.size() < 2 || !(muons[0].Pt() > kLeadingMuonPt)) return;
 
     const std::array<Category, 2> categories = {
         Category::BJet,
@@ -857,6 +876,18 @@ void NIsoMuon::RunVariation(
                 baseRegion + systSuffix + "_NIsoDimuon";
             const TString histogram =
                 region + "/Dilepton_Mass___" + region;
+
+            if (runCutflow && category == Category::BJet && sign == DileptonSign::OS &&
+                dimuonMass > 11. && dimuonMass < 80.) {
+                FillRecoCutflow(6);
+                FillHist("Cutflow/RecoNominalYield", 6, weight, 7, -0.5, 6.5);
+                FillFiducialReco(dimuonMass, weight, ev.GetTriggerLumi("Full"));
+            }
+            if (runJetVetoStudy && sign == DileptonSign::OS) {
+                FillHist("JetVetoMap/" + CategoryName(category) +
+                         (systSuffix.IsNull() ? "_on" : "_off"),
+                         dimuonMass, weight, 7500, 0., 150.);
+            }
 
             // Fill hisgrams //
             FillHist(histogram, dimuonMass, weight, 7500, 0.0, 150.0);
@@ -1340,14 +1371,120 @@ float NIsoMuon::ReadTheoryWeight(const TString &kind, int index) const {
     return std::numeric_limits<float>::quiet_NaN();
 }
 
+namespace {
+int ResonanceMother(const RVec<Gen> &particles, const Gen &muon) {
+    int ipart = muon.MotherIndex();
+    // Allow the chain of same-sign muon copies from final-state radiation.
+    for (std::size_t depth = 0; depth < particles.size(); ++depth) {
+        if (ipart < 0 || static_cast<std::size_t>(ipart) >= particles.size()) break;
+        const auto &mother = particles[ipart];
+        if (mother.PID() == 32) return ipart;
+        if (mother.PID() != muon.PID()) break;
+        ipart = mother.MotherIndex();
+    }
+    return -1;
+}
+}
+
+void NIsoMuon::FillRecoCutflow(int step) {
+    const float weight = MCweight();
+    FillHist("Cutflow/Reco", step, weight, 7, -0.5, 6.5);
+    if (fiducialEvent) FillHist("Cutflow/RecoFiducial", step, weight, 7, -0.5, 6.5);
+}
+
+void NIsoMuon::FillTruthMap(const TString &name, float weight) {
+    // Keep missing reference jets in the DeltaR underflow, including in 2D.
+    float ptEdges[] = {0, 50, 60, 75, 100, 125, 150, 200, 250, 350, 500, 750, 1500};
+    float drEdges[] = {0, 0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6, 1., 2., 6.};
+    const int nPt = sizeof(ptEdges) / sizeof(ptEdges[0]) - 1;
+    const int nDR = sizeof(drEdges) / sizeof(drEdges[0]) - 1;
+    const TString path = "Cutflow/" + name;
+    FillHist(path + "_Pt", truthDimuonPt, weight, nPt, ptEdges);
+    FillHist(path + "_DR", truthDimuonJetDR, weight, nDR, drEdges);
+    FillHist(path + "_PtDR", truthDimuonPt, truthDimuonJetDR, weight, nPt, ptEdges, nDR, drEdges);
+}
+
+void NIsoMuon::FillFiducialTruth(const RVec<Gen> &particles, const RVec<GenJet> &jets) {
+    fiducialEvent = false;
+    const float weight = MCweight();
+    FillHist("Cutflow/Truth", 0, weight, 6, -0.5, 5.5);
+
+    // Select one truth pair per event. Both daughters must have the same Zprime ancestor.
+    const Gen *leading = nullptr;
+    const Gen *subleading = nullptr;
+    float bestPt = -1.f;
+    for (const auto &minus : particles) {
+        if (minus.PID() != 13 || minus.Status() != 1) continue;
+        const int resonance = ResonanceMother(particles, minus);
+        if (resonance < 0) continue;
+        for (const auto &plus : particles) {
+            if (plus.PID() != -13 || plus.Status() != 1 ||
+                ResonanceMother(particles, plus) != resonance) continue;
+            const float pt = (minus + plus).Pt();
+            if (pt <= bestPt) continue;
+            bestPt = pt;
+            leading = minus.Pt() >= plus.Pt() ? &minus : &plus;
+            subleading = leading == &minus ? &plus : &minus;
+        }
+    }
+    if (!leading) return;
+    FillHist("Cutflow/Truth", 1, weight, 6, -0.5, 5.5);
+
+    RVec<GenJet> eligibleJets;
+    RVec<GenJet> tagJets;
+    const auto dimuon = *leading + *subleading;
+    truthDimuonPt = dimuon.Pt();
+    truthDimuonJetDR = -1.f;
+    for (const auto &jet : jets) {
+        if (!(jet.Pt() > kJetPt && std::abs(jet.Eta()) < kJetEta)) continue;
+        const float dr = jet.DeltaR(dimuon);
+        if (truthDimuonJetDR < 0.f || dr < truthDimuonJetDR) truthDimuonJetDR = dr;
+        eligibleJets.push_back(jet);
+        if (jet.hadronFlavour() == 5) tagJets.push_back(jet);
+    }
+    FillTruthMap("AcceptanceDen", weight);
+
+    RVec<Gen> muons;
+    if (leading->Pt() > kLeadingMuonPt && subleading->Pt() > kSubleadingMuonPt &&
+        std::abs(leading->Eta()) < kMuonEta && std::abs(subleading->Eta()) < kMuonEta) {
+        muons = {*leading, *subleading};
+    }
+    const int lastStep = NIsoMuonCutflow::CutflowStep(
+        eligibleJets, tagJets, muons, kTagJetDR, kMuonJetDR,
+        kLeadingMuonPt, 0., false);
+    for (int step = 2; step <= lastStep; ++step) {
+        FillHist("Cutflow/Truth", step, weight, 6, -0.5, 5.5);
+    }
+    fiducialEvent = lastStep == 5;
+    if (fiducialEvent) FillTruthMap("Fiducial", weight);
+}
+
+void NIsoMuon::FillFiducialReco(float dimuonMass, float weight, float lumi) {
+    if (fiducialEvent) {
+        FillTruthMap("EfficiencyNum", MCweight());
+        if (lumi > 0.f) FillTruthMap("EfficiencyNumSF", weight / lumi);
+    }
+    FillHist(fiducialEvent ? "Cutflow/FiducialMass" : "Cutflow/OutOfFiducialMass",
+             dimuonMass, weight, 7500, 0., 150.);
+}
+
 void NIsoMuon::executeEvent() {
     const Event ev = GetEvent();
     const RVec<Muon> allMuons = GetAllMuons();
     const RVec<Jet> allJets = GetAllJets();
 
+    if (runCutflow) {
+        FillFiducialTruth(GetAllGens(), GetAllGenJets());
+        FillRecoCutflow(0);
+    }
+
     // Standard CMS event-quality cleaning.  In Run 3 PassNoiseFilter also
     // contains the dedicated early-Run-3 ECAL bad-calibration recipe.
     if (!PassNoiseFilter(allJets, ev)) return;
+
+    if (runJetVetoStudy && ev.PassTrigger(highPtMuonTriggers)) {
+        RunVariation(ev, allMuons, allJets, {}, ExperimentalSyst::Central, "_JetVetoMapOff");
+    }
 
     // Apply the JME veto-map prescription before the physics selection.
     // PF-muon-overlap jets (DeltaR < 0.2) are deliberately excluded from the
@@ -1424,6 +1561,7 @@ void NIsoMuon::executeEvent() {
     }
 
     if (!ev.PassTrigger(highPtMuonTriggers)) return;
+    if (runCutflow) FillRecoCutflow(1);
 
     RVec<GenJet> allGenJets;
     if (!IsDATA && runSyst) {
