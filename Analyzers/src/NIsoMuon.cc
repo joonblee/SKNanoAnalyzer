@@ -868,6 +868,14 @@ void NIsoMuon::RunVariation(
                 theoryWeight
             );
 
+            if (runCutflow && category == Category::BJet && sign == DileptonSign::OS &&
+                dimuonMass > 11. && dimuonMass < 80.) {
+                FillRecoCutflow(6);
+                FillHist("Cutflow/RecoNominalYield", 6, weight, 7, -0.5, 6.5);
+                FillFiducialReco(dimuonMass, weight, ev.GetTriggerLumi("Full"));
+            }
+            if (runCutflow) continue;
+
             const TString baseRegion =
                 SignName(sign) +
                 "_POGMedium_tight_" +
@@ -877,12 +885,6 @@ void NIsoMuon::RunVariation(
             const TString histogram =
                 region + "/Dilepton_Mass___" + region;
 
-            if (runCutflow && category == Category::BJet && sign == DileptonSign::OS &&
-                dimuonMass > 11. && dimuonMass < 80.) {
-                FillRecoCutflow(6);
-                FillHist("Cutflow/RecoNominalYield", 6, weight, 7, -0.5, 6.5);
-                FillFiducialReco(dimuonMass, weight, ev.GetTriggerLumi("Full"));
-            }
             if (runJetVetoStudy && sign == DileptonSign::OS) {
                 FillHist("JetVetoMap/" + CategoryName(category) +
                          (systSuffix.IsNull() ? "_on" : "_off"),
