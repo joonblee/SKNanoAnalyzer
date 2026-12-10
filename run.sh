@@ -236,6 +236,7 @@ for trig in "${TriggerSets[@]}"; do
         if [[ "$era" != 202* ]]; then echo "[ERROR] Use SKFlatAnalyzer for Run 2 signal filter counts" >&2; exit 2; fi
         sig_input=$(awk '/^Zp_M-(12|40|70)_/{print $1}' "$signalset" | paste -sd, -)
         if [[ -z "$sig_input" ]]; then echo "[ERROR] No review signal masses in $signalset" >&2; exit 2; fi
+        if $UseSkim; then sig_input=$(prefix_input "$sig_input" "${skim}_"); fi
         submit_job "log/submit_${era}_NoiseFilterEfficiency.log" "${cmd_common[@]}" \
           --userflags NoiseFilterEfficiency "${extra_args[@]}" -i "$sig_input"
         continue
@@ -260,8 +261,10 @@ for trig in "${TriggerSets[@]}"; do
         mapfile -t backgrounds < <(awk 'NF && $1 !~ /^#/ && $1 !~ /^DYJets.*_MG$/ && $1 != "TTLL_powheg_ext1" {print $1}' "$mcset")
         if (( ${#backgrounds[@]} == 0 )); then echo "[ERROR] No background samples in $mcset" >&2; exit 2; fi
         mc_input=$(IFS=,; echo "${backgrounds[*]}")
+        review_input="$dataset,$mc_input"
+        if $UseSkim; then review_input=$(prefix_input "$review_input" "${skim}_"); fi
         submit_job "log/submit_${era}_JMEReview.log" "${cmd_common[@]}" \
-          --userflags JMEReview "${extra_args[@]}" -i "$dataset,$mc_input"
+          --userflags JMEReview "${extra_args[@]}" -i "$review_input"
         continue
       fi
       if [[ "$flag" == "JetVetoMapStudy" ]]; then
