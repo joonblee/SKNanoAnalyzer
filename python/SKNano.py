@@ -621,6 +621,8 @@ if __name__ == '__main__':
     
     userflags = getUserFlagsList(args.Userflags)
     timestamp, string_JobStartTime = getTimeStamp()
+    if "JMEReview" in userflags:
+        timestamp += "_" + str(os.getpid()) + "_" + args.Era
     _, abs_MasterDirectoryName= getMasterDirectoryName(timestamp, args.Analyzer, userflags)
     InputSamplelist = getInputSampleList(args.InputSample)
     

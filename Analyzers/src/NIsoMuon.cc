@@ -10,6 +10,17 @@
 #include <stdexcept>
 
 namespace {
+bool IsRun3VetoProbe(const Jet &jet, const RVec<Muon> &muons, bool recommended) {
+    if (!(jet.Pt() > 15.f && std::fabs(jet.Eta()) < 5.f &&
+          jet.chEmEF() + jet.neEmEF() < 0.9f)) return false;
+    if (recommended) return jet.PassID(Jet::JetID::TIGHTLEPVETO);
+    if (!jet.PassID(Jet::JetID::TIGHT)) return false;
+    for (const auto &muon : muons) {
+        if (jet.DeltaR(muon) < 0.2f) return false;
+    }
+    return true;
+}
+
 constexpr float kLeadingMuonPt = 52.0f;
 constexpr float kSubleadingMuonPt = 10.0f;
 constexpr float kMuonEta = 2.4f;
@@ -305,6 +316,13 @@ void NIsoMuon::initializeAnalyzer() {
     runXSecSyst = HasFlag("RunXSecSyst");
     runCutflow = HasFlag("Cutflow");
     runJetVetoStudy = HasFlag("JetVetoMapStudy");
+    runJMEReview = HasFlag("JMEReview");
+    if (runJMEReview) {
+        if (Userflags.size() != 1 || Run != 3)
+            throw std::runtime_error("Use JMEReview alone on Run 3 Nano inputs");
+        useTH1F = false;  // Keep merged event decision counts exact.
+        FillHist("JMEReview/sample", IsDATA ? 0. : 1., 1., 2, -0.5, 1.5);
+    }
     if ((runCutflow || runJetVetoStudy) &&
         (IsDATA || runSyst || runXSecSyst || (runCutflow && runJetVetoStudy) ||
          analysisMode != AnalysisMode::NIsoDimuon)) {
@@ -819,6 +837,8 @@ void NIsoMuon::RunVariation(
             if (category == Category::LightJet && sign == DileptonSign::SS) {
                 continue;
             }
+            if (runJMEReview && IsDATA && category == Category::BJet && sign == DileptonSign::OS)
+                continue;
             if (MCSample.Contains("Zp") &&
                 (category == Category::LightJet || sign == DileptonSign::SS)) {
                 continue;
@@ -868,6 +888,14 @@ void NIsoMuon::RunVariation(
                 theoryWeight
             );
 
+            if (runJMEReview) {
+                if (dimuonMass > 11.f && dimuonMass < 80.f) {
+                    FillReviewCandidate(SignName(sign) + "_" + CategoryName(category), systSuffix,
+                                        dimuonJet, category == Category::BJet ? &tagJet : nullptr,
+                                        weight, systSuffix == "off" && IsRun3VetoProbe(dimuonJet, allMuons, false));
+                }
+                continue;
+            }
             if (runCutflow && category == Category::BJet && sign == DileptonSign::OS &&
                 dimuonMass > 11. && dimuonMass < 80.) {
                 FillRecoCutflow(6);
@@ -1470,6 +1498,26 @@ void NIsoMuon::FillFiducialReco(float dimuonMass, float weight, float lumi) {
              dimuonMass, weight, 7500, 0., 150.);
 }
 
+void NIsoMuon::FillReviewCandidate(const TString &region, const TString &state,
+                                    const Jet &dimuon, const Jet *tag,
+                                    double weight, bool probe) {
+    const TString path = "JMEReview/" + region + "_" + state;
+    FillHist(path + "_yield", 0., 1., 2, -0.5, 1.5);
+    FillHist(path + "_yield", 1., weight, 2, -0.5, 1.5);
+    const auto fillMap = [&](const TString &role, const Jet &jet) {
+        FillHist(path + "_" + role, jet.Eta(), jet.Phi(), weight,
+                          48, -2.4, 2.4, 72, -3.141592653589794, 3.141592653589794);
+    };
+    fillMap("dimuon", dimuon);
+    if (tag) fillMap("tag", *tag);
+    if (state == "off") {
+        const bool masked = myCorr->IsJetVetoZone(dimuon.Eta(), dimuon.Phi(), "jetvetomap");
+        const int bin = static_cast<int>(probe) + 2 * static_cast<int>(masked);
+        FillHist(path + "_probe_raw", bin, 1., 4, -0.5, 3.5);
+        FillHist(path + "_probe_weighted", bin, weight, 4, -0.5, 3.5);
+    }
+}
+
 void NIsoMuon::executeEvent() {
     const Event ev = GetEvent();
     const RVec<Muon> allMuons = GetAllMuons();
@@ -1523,26 +1571,25 @@ void NIsoMuon::executeEvent() {
     } else {
         // Run 3: reject the complete event if any eligible non-muon-overlap
         // jet is in the veto map.  Otherwise retain the original jet collection.
+        if (runJMEReview && !ev.PassTrigger(highPtMuonTriggers)) return;
         bool vetoEvent = false;
+        bool recommendedVeto = false;
         for (const auto &jet : allJets) {
-            bool probeVetoMap = jet.Pt() > 15.0f;
-            probeVetoMap = probeVetoMap && std::fabs(jet.Eta()) < 5.0f;
-            probeVetoMap = probeVetoMap && jet.PassID(Jet::JetID::TIGHT);
-            probeVetoMap = probeVetoMap &&
-                (jet.chEmEF() + jet.neEmEF() < 0.9f);
-
-            for (const auto &muon : allMuons) {
-                if (jet.DeltaR(muon) < 0.2f) {
-                    probeVetoMap = false;
-                    break;
-                }
-            }
-
-            if (probeVetoMap &&
-                myCorr->IsJetVetoZone(jet.Eta(), jet.Phi(), "jetvetomap")) {
-                vetoEvent = true;
-                break;
-            }
+            const bool current = IsRun3VetoProbe(jet, allMuons, false);
+            const bool recommended = runJMEReview && IsRun3VetoProbe(jet, allMuons, true);
+            if (!(current || recommended) || !myCorr->IsJetVetoZone(jet.Eta(), jet.Phi(), "jetvetomap"))
+                continue;
+            vetoEvent |= current;
+            recommendedVeto |= recommended;
+            if (!runJMEReview || (vetoEvent && recommendedVeto)) break;
+        }
+        if (runJMEReview) {
+            const int decision = static_cast<int>(vetoEvent) + 2 * static_cast<int>(recommendedVeto);
+            FillHist("JMEReview/event_decision", decision, 1., 4, -0.5, 3.5);
+            RunVariation(ev, allMuons, allJets, {}, ExperimentalSyst::Central, "off");
+            if (!vetoEvent) RunVariation(ev, allMuons, allJets, {}, ExperimentalSyst::Central, "on");
+            if (!recommendedVeto) RunVariation(ev, allMuons, allJets, {}, ExperimentalSyst::Central, "recommended");
+            return;
         }
         if (vetoEvent) return;
         cleanedJets = allJets;

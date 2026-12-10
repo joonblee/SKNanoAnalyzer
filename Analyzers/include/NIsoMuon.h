@@ -56,6 +56,10 @@ private:
     bool runXSecSyst;
     bool runCutflow = false;
     bool runJetVetoStudy = false;
+    bool runJMEReview = false;
+    void FillReviewCandidate(const TString &region, const TString &state,
+                             const Jet &dimuon, const Jet *tag, double weight, bool probe);
+
     RVec<TString> highPtMuonTriggers;
     RVec<TString> triggerSFCoveredPaths;
     RVec<TString> highPtEfficiencyTriggers;

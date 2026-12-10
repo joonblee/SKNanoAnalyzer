@@ -58,6 +58,7 @@ Usage: source run.sh [options]     (bash run.sh also works)
   --no-top-pt-reweight            Explicitly disable the study
   --cutflow                      Submit all signal masses from pre-skim inputs
   --jet-veto-map-study           Submit paired map on/off for DY MC
+  --jme-review                   Submit jet veto maps and CR yields for data and background MC
   --dry-run                      Print commands without building/submitting
   -h, --help
 Examples:
@@ -79,6 +80,7 @@ while (( $# )); do
       shift ;;
     --no-top-pt-reweight) top_pt_reweight=false; shift ;;
     cutflow|--cutflow) flag_selection="Cutflow"; shift ;;
+    --jme-review) flag_selection="JMEReview"; shift ;;
     --jet-veto-map-study) flag_selection="JetVetoMapStudy"; shift ;;
     --dry-run) dry_run=true; shift ;;
     -h|--help) print_usage; exit 0 ;;
@@ -108,7 +110,7 @@ for selection in "${selections[@]}"; do
     nominal|Nominal) expanded=("") ;;
     all) expanded=("" "RunSyst" "RunXSecSyst") ;;
     cutflow) expanded=("Cutflow") ;;
-    Cutflow|JetVetoMapStudy|RunSyst|RunXSecSyst|MuonIDEfficiency|TriggerEfficiency) expanded=("$selection") ;;
+    Cutflow|JetVetoMapStudy|JMEReview|RunSyst|RunXSecSyst|MuonIDEfficiency|TriggerEfficiency) expanded=("$selection") ;;
     *) echo "[ERROR] Unknown flag: $selection" >&2; exit 2 ;;
   esac
   for flag in "${expanded[@]}"; do
@@ -230,6 +232,19 @@ for trig in "${TriggerSets[@]}"; do
         if [[ -z "$sig_input" ]]; then echo "[ERROR] Empty signal list: $signalset" >&2; exit 2; fi
         submit_job "log/submit_${era}_Cutflow.log" "${cmd_common[@]}" \
           --userflags Cutflow "${extra_args[@]}" -i "$sig_input"
+        continue
+      fi
+      if [[ "$flag" == "JMEReview" ]]; then
+        if [[ "$era" != 202* ]]; then echo "[ERROR] Use SKFlatAnalyzer for Run 2 JMEReview" >&2; exit 2; fi
+        [[ -z "$batchname" ]] || cmd_common+=(--batchname "$batchname")
+        # The NLO DY pair and nominal TTLL each provide their full cross section.
+        # Exclude the alternative DY generator and independently normalised TTLL extension.
+        if [[ ! -s "$mcset" ]]; then echo "[ERROR] Missing sample list: $mcset" >&2; exit 2; fi
+        mapfile -t backgrounds < <(awk 'NF && $1 !~ /^#/ && $1 !~ /^DYJets.*_MG$/ && $1 != "TTLL_powheg_ext1" {print $1}' "$mcset")
+        if (( ${#backgrounds[@]} == 0 )); then echo "[ERROR] No background samples in $mcset" >&2; exit 2; fi
+        mc_input=$(IFS=,; echo "${backgrounds[*]}")
+        submit_job "log/submit_${era}_JMEReview.log" "${cmd_common[@]}" \
+          --userflags JMEReview "${extra_args[@]}" -i "$dataset,$mc_input"
         continue
       fi
       if [[ "$flag" == "JetVetoMapStudy" ]]; then
