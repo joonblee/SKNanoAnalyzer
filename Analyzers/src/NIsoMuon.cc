@@ -1,4 +1,5 @@
 #include "NIsoMuon.h"
+#include "TVector2.h"
 #include "NIsoMuonCutflow.h"
 
 #include <algorithm>
@@ -316,6 +317,21 @@ void NIsoMuon::initializeAnalyzer() {
     runXSecSyst = HasFlag("RunXSecSyst");
     runCutflow = HasFlag("Cutflow");
     runJetVetoStudy = HasFlag("JetVetoMapStudy");
+    checkJESTotal = HasFlag("JESTotalCheck");
+    if (checkJESTotal && (IsDATA || Run != 3 || Userflags.size() != 1))
+        throw std::runtime_error("JESTotalCheck requires standalone Run 3 MC");
+    if (checkJESTotal) {
+        useTH1F = false;
+        FillHist("JESTotalCheck/Jobs", 0., 1., 1, -0.5, 0.5);
+    }
+    runNoiseFilterEfficiency = HasFlag("NoiseFilterEfficiency");
+    if (runNoiseFilterEfficiency) {
+        if (IsDATA || Run != 3 || Userflags.size() != 1 || !MCSample.BeginsWith("Zp_M-"))
+            throw std::runtime_error("NoiseFilterEfficiency requires standalone Run 3 signal MC");
+        useTH1F = false;
+        FillHist("NoiseFilterEfficiency/Counts", 0., 0., 2, -0.5, 1.5);
+        return;
+    }
     runJMEReview = HasFlag("JMEReview");
     if (runJMEReview) {
         if (Userflags.size() != 1 || Run != 3)
@@ -753,7 +769,8 @@ void NIsoMuon::RunVariation(
     const RVec<GenJet> &allGenJets,
     ExperimentalSyst syst,
     const TString &systSuffix,
-    float theoryWeight
+    float theoryWeight,
+    const TString &jesSource
 ) {
     using Variation = MyCorrection::variation;
 
@@ -766,9 +783,9 @@ void NIsoMuon::RunVariation(
         } else if (syst == ExperimentalSyst::JetResDown) {
             shiftedJets = SmearJets(allJets, allGenJets, Variation::down);
         } else if (syst == ExperimentalSyst::JetEnUp) {
-            shiftedJets = ScaleJets(allJets, Variation::up);
+            shiftedJets = ScaleJets(allJets, Variation::up, jesSource);
         } else if (syst == ExperimentalSyst::JetEnDown) {
-            shiftedJets = ScaleJets(allJets, Variation::down);
+            shiftedJets = ScaleJets(allJets, Variation::down, jesSource);
         } else if (syst == ExperimentalSyst::MuonEnUp) {
             shiftedMuons = ScaleMuons(allMuons, "up");
         } else if (syst == ExperimentalSyst::MuonEnDown) {
@@ -830,7 +847,7 @@ void NIsoMuon::RunVariation(
         if (category == Category::LightJet && hasLooseBJet) continue;
 
         for (const auto sign : signs) {
-            if ((runSyst || runXSecSyst) &&
+            if ((runSyst || runXSecSyst || checkJESTotal) &&
                 (category != Category::BJet || sign != DileptonSign::OS)) {
                 continue;
             }
@@ -921,6 +938,7 @@ void NIsoMuon::RunVariation(
 
             // Fill hisgrams //
             FillHist(histogram, dimuonMass, weight, 7500, 0.0, 150.0);
+            if (checkJESTotal) continue;
   					
             if (!(11. < dimuonMass && dimuonMass < 80.)) continue;
 
@@ -1518,7 +1536,38 @@ void NIsoMuon::FillReviewCandidate(const TString &region, const TString &state,
     }
 }
 
+bool NIsoMuon::PassNIsoRun3NoiseFilters() {
+    if (!PassRun3CommonNoiseFilters()) return false;
+    if (IsDATA && RunNumber >= 362433 && RunNumber <= 367144) {
+        if (run3DataReconstruction == "PromptReco") {
+            if (PuppiMET_pt <= 100.f) return true;
+            for (int i = 0; i < nJet; ++i) {
+                if (Jet_pt[i] > 50.f && Jet_eta[i] > -0.5f && Jet_eta[i] < -0.1f &&
+                    Jet_phi[i] > -2.1f && Jet_phi[i] < -1.8f &&
+                    (Jet_neEmEF[i] > 0.9f || Jet_chEmEF[i] > 0.9f) &&
+                    std::abs(TVector2::Phi_mpi_pi(double(PuppiMET_phi) - Jet_phi[i])) > 2.9)
+                    return false;
+            }
+            return true;
+        }
+        if (run3DataReconstruction != "ReReco")
+            throw std::runtime_error("Set the parent sample's miniAODReconstruction for in-range Run 3 data");
+    }
+    if (checkedStoredEcalTree != fChain->GetTreeNumber()) {
+        if (!fChain->GetTree()->GetBranch("Flag_ecalBadCalibFilter"))
+            throw std::runtime_error("Missing required Flag_ecalBadCalibFilter on Run 3 input");
+        checkedStoredEcalTree = fChain->GetTreeNumber();
+    }
+    return Flag_ecalBadCalibFilter;
+}
+
 void NIsoMuon::executeEvent() {
+    if (runNoiseFilterEfficiency) {
+        FillHist("NoiseFilterEfficiency/Counts", 0., 1., 2, -0.5, 1.5);
+        if (PassNIsoRun3NoiseFilters())
+            FillHist("NoiseFilterEfficiency/Counts", 1., 1., 2, -0.5, 1.5);
+        return;
+    }
     const Event ev = GetEvent();
     const RVec<Muon> allMuons = GetAllMuons();
     const RVec<Jet> allJets = GetAllJets();
@@ -1528,9 +1577,7 @@ void NIsoMuon::executeEvent() {
         FillRecoCutflow(0);
     }
 
-    // Standard CMS event-quality cleaning.  In Run 3 PassNoiseFilter also
-    // contains the dedicated early-Run-3 ECAL bad-calibration recipe.
-    if (!PassNoiseFilter(allJets, ev)) return;
+    if (Run == 3 ? !PassNIsoRun3NoiseFilters() : !PassNoiseFilter(allJets, ev)) return;
 
     if (runJetVetoStudy && ev.PassTrigger(highPtMuonTriggers)) {
         RunVariation(ev, allMuons, allJets, {}, ExperimentalSyst::Central, "_JetVetoMapOff");
@@ -1628,6 +1675,15 @@ void NIsoMuon::executeEvent() {
         ExperimentalSyst::Central,
         ""
     );
+
+    if (checkJESTotal) {
+        // Both prescriptions see the same nominally smeared, veto-cleaned jets.
+        RunVariation(ev, allMuons, cleanedJets, {}, ExperimentalSyst::JetEnUp, "_Syst_JetEnUp", 1.f, "Total");
+        RunVariation(ev, allMuons, cleanedJets, {}, ExperimentalSyst::JetEnDown, "_Syst_JetEnDown", 1.f, "Total");
+        RunVariation(ev, allMuons, cleanedJets, {}, ExperimentalSyst::JetEnUp, "_Syst_SourceProductUp");
+        RunVariation(ev, allMuons, cleanedJets, {}, ExperimentalSyst::JetEnDown, "_Syst_SourceProductDown");
+        return;
+    }
 
     if (!IsDATA && runSyst) {
         // Non-b-tag experimental systematics remain unchanged.

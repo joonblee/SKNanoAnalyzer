@@ -58,6 +58,8 @@ Usage: source run.sh [options]     (bash run.sh also works)
   --no-top-pt-reweight            Explicitly disable the study
   --cutflow                      Submit all signal masses from pre-skim inputs
   --jet-veto-map-study           Submit paired map on/off for DY MC
+  --jes-total-check                Compare official Total and the production JES source product in Run 3 MC
+  --noise-filter-eff              Count signal events before/after noise filters (12, 40, 70 GeV)
   --jme-review                   Submit jet veto maps and CR yields for data and background MC
   --dry-run                      Print commands without building/submitting
   -h, --help
@@ -80,6 +82,8 @@ while (( $# )); do
       shift ;;
     --no-top-pt-reweight) top_pt_reweight=false; shift ;;
     cutflow|--cutflow) flag_selection="Cutflow"; shift ;;
+    --jes-total-check) flag_selection="JESTotalCheck"; shift ;;
+    --noise-filter-eff) flag_selection="NoiseFilterEfficiency"; shift ;;
     --jme-review) flag_selection="JMEReview"; shift ;;
     --jet-veto-map-study) flag_selection="JetVetoMapStudy"; shift ;;
     --dry-run) dry_run=true; shift ;;
@@ -110,7 +114,7 @@ for selection in "${selections[@]}"; do
     nominal|Nominal) expanded=("") ;;
     all) expanded=("" "RunSyst" "RunXSecSyst") ;;
     cutflow) expanded=("Cutflow") ;;
-    Cutflow|JetVetoMapStudy|JMEReview|RunSyst|RunXSecSyst|MuonIDEfficiency|TriggerEfficiency) expanded=("$selection") ;;
+    Cutflow|JetVetoMapStudy|JMEReview|NoiseFilterEfficiency|JESTotalCheck|RunSyst|RunXSecSyst|MuonIDEfficiency|TriggerEfficiency) expanded=("$selection") ;;
     *) echo "[ERROR] Unknown flag: $selection" >&2; exit 2 ;;
   esac
   for flag in "${expanded[@]}"; do
@@ -180,7 +184,7 @@ is_efficiency_mode() {
 
 is_systematic_mode() {
   local flag="$1"
-  [[ "$flag" == "RunSyst" || "$flag" == "RunXSecSyst" ]]
+  [[ "$flag" == "RunSyst" || "$flag" == "RunXSecSyst" || "$flag" == "JESTotalCheck" ]]
 }
 
 echo ""
@@ -222,6 +226,19 @@ for trig in "${TriggerSets[@]}"; do
 
       if [[ "$flag" == "Cutflow" || "$flag" == "JetVetoMapStudy" ]]; then
         if [[ -n "$batchname" ]]; then cmd_common+=(--batchname "$batchname"); fi
+      fi
+      if [[ "$flag" == "JESTotalCheck" && "$era" != 202* ]]; then
+        echo "[ERROR] JESTotalCheck is for Run 3 MC only" >&2; exit 2
+      fi
+      if [[ "$flag" == "NoiseFilterEfficiency" ]]; then
+        [[ -z "$batchname" ]] || cmd_common+=(--batchname "$batchname")
+        if [[ ! -s "$signalset" ]]; then echo "[ERROR] Missing pre-skim signal list: $signalset" >&2; exit 2; fi
+        if [[ "$era" != 202* ]]; then echo "[ERROR] Use SKFlatAnalyzer for Run 2 signal filter counts" >&2; exit 2; fi
+        sig_input=$(awk '/^Zp_M-(12|40|70)_/{print $1}' "$signalset" | paste -sd, -)
+        if [[ -z "$sig_input" ]]; then echo "[ERROR] No review signal masses in $signalset" >&2; exit 2; fi
+        submit_job "log/submit_${era}_NoiseFilterEfficiency.log" "${cmd_common[@]}" \
+          --userflags NoiseFilterEfficiency "${extra_args[@]}" -i "$sig_input"
+        continue
       fi
       if [[ "$flag" == "Cutflow" ]]; then
         if [[ ! -s "$signalset" ]]; then

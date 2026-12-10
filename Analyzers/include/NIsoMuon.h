@@ -14,6 +14,8 @@ public:
 
     void initializeAnalyzer();
     void executeEvent();
+    // Filled from parent-sample metadata for both skimmed and unskimmed data.
+    TString run3DataReconstruction;
 
 private:
     // NIsoMuon efficiency modes patch 20260819_v2
@@ -57,6 +59,10 @@ private:
     bool runCutflow = false;
     bool runJetVetoStudy = false;
     bool runJMEReview = false;
+    bool runNoiseFilterEfficiency = false;
+    bool checkJESTotal = false;
+    int checkedStoredEcalTree = -1;
+    bool PassNIsoRun3NoiseFilters();
     void FillReviewCandidate(const TString &region, const TString &state,
                              const Jet &dimuon, const Jet *tag, double weight, bool probe);
 
@@ -90,7 +96,8 @@ private:
         const RVec<GenJet> &allGenJets,
         ExperimentalSyst syst,
         const TString &systSuffix,
-        float theoryWeight = 1.0
+        float theoryWeight = 1.0,
+        const TString &jesSource = "total"
     );
 
     bool FindCandidate(

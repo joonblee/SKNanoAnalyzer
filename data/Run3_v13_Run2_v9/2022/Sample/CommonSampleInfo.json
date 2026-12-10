@@ -30,6 +30,7 @@
     },
     "Muon": {
         "isMC": 0,
+        "miniAODReconstruction": "ReReco",
         "periods": [
             "C",
             "D"

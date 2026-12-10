@@ -74,6 +74,7 @@ public:
 
 
     //MetFilter
+    bool PassRun3CommonNoiseFilters() const;
     bool PassNoiseFilter(const RVec<Jet> &AllJets, const Event &ev, const Event::MET_Type MET_type=Event::MET_Type::PUPPI);
     // PDF reweight
     PDFReweight *pdfReweight;

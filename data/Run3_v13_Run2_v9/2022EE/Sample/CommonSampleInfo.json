@@ -14,6 +14,7 @@
     },
     "Muon": {
         "isMC": 0,
+        "miniAODReconstruction": "ReReco",
         "periods": [
             "E",
             "F",

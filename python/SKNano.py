@@ -260,6 +260,13 @@ def jobProducer(era, sample, argparse, masterJobDirectory, userflags, isample, t
         sampleInfo = sampleInfoJsons[era][sample if isMC else re.sub(f"_{period}$", "", sample)]
         samplePaths = json.load(open(os.path.join(SKNANO_DATA,era,'Sample','ForSNU',sample+'.json')))['path']
         
+    reco = ""
+    if AnalyzerName == "NIsoMuon" and not isMC and Run[era] == 3:
+        reco = sampleInfo.get("miniAODReconstruction", "")
+        if isinstance(reco, dict):
+            reco = reco.get(period, "")
+        if reco not in ("", "PromptReco", "ReReco"):
+            raise ValueError(f"Unknown miniAODReconstruction for {era} {sample}: {reco}")
     samplePaths = jobFileDivider(samplePaths, njobs)
 
     
@@ -300,6 +307,8 @@ def jobProducer(era, sample, argparse, masterJobDirectory, userflags, isample, t
                 userflags_str += "])"
             else:
                 userflags_str = ""
+            if reco:
+                userflags_str += f'\n    module.run3DataReconstruction = "{reco}"'
             job_content = job_content.replace("[USERFLAGS]", userflags_str)
             
             # Handle sample paths
@@ -348,6 +357,8 @@ def jobProducer(era, sample, argparse, masterJobDirectory, userflags, isample, t
                 userflags_str += "    };"
             else:
                 userflags_str = ""
+            if reco:
+                userflags_str += f'\n    module.run3DataReconstruction = "{reco}";'
             job_content = job_content.replace("[USERFLAGS]", userflags_str)
 
             # Handle sample paths
@@ -621,7 +632,7 @@ if __name__ == '__main__':
     
     userflags = getUserFlagsList(args.Userflags)
     timestamp, string_JobStartTime = getTimeStamp()
-    if "JMEReview" in userflags:
+    if any(flag in userflags for flag in ("JMEReview", "NoiseFilterEfficiency", "JESTotalCheck")):
         timestamp += "_" + str(os.getpid()) + "_" + args.Era
     _, abs_MasterDirectoryName= getMasterDirectoryName(timestamp, args.Analyzer, userflags)
     InputSamplelist = getInputSampleList(args.InputSample)

@@ -15,6 +15,12 @@ AnalyzerCore::~AnalyzerCore() {
     // if (pdfReweight) delete pdfReweight;
 }
 
+bool AnalyzerCore::PassRun3CommonNoiseFilters() const {
+    return Flag_goodVertices && Flag_globalSuperTightHalo2016Filter &&
+           Flag_EcalDeadCellTriggerPrimitiveFilter && Flag_BadPFMuonFilter &&
+           Flag_BadPFMuonDzFilter && Flag_hfNoisyHitsFilter && Flag_eeBadScFilter;
+}
+
 // https://twiki.cern.ch/twiki/bin/viewauth/CMS/MissingETOptionalFiltersRun2
 bool AnalyzerCore::PassNoiseFilter(const RVec<Jet> &Alljets, const Event &ev, const Event::MET_Type MET_type){
     bool passNoiseFilter = true;
@@ -33,13 +39,7 @@ bool AnalyzerCore::PassNoiseFilter(const RVec<Jet> &Alljets, const Event &ev, co
         }
         return passNoiseFilter;
     } else { // Run3
-        bool passNoiseFilter = Flag_goodVertices 
-                            && Flag_globalSuperTightHalo2016Filter
-                            && Flag_EcalDeadCellTriggerPrimitiveFilter
-                            && Flag_BadPFMuonFilter 
-                            && Flag_BadPFMuonDzFilter 
-                            && Flag_hfNoisyHitsFilter 
-                            && Flag_eeBadScFilter;
+        const bool passNoiseFilter = PassRun3CommonNoiseFilters();
         if (!passNoiseFilter) return false;
     
         // Temporarily remove the Flag_ecalBadCalibFilter. Instead

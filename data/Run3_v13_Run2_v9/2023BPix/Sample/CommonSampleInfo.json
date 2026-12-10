@@ -12,6 +12,7 @@
     },
     "Muon0": {
         "isMC": 0,
+        "miniAODReconstruction": "ReReco",
         "periods": [
             "D_v1",
             "D_v2"
@@ -23,6 +24,7 @@
     },
     "Muon1": {
         "isMC": 0,
+        "miniAODReconstruction": "ReReco",
         "periods": [
             "D_v1",
             "D_v2"
