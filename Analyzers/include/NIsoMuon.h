@@ -59,10 +59,12 @@ private:
     bool runCutflow = false;
     bool runJetVetoStudy = false;
     bool runJMEReview = false;
+    bool runJetFractionStudy = false;
     bool runNoiseFilterEfficiency = false;
     bool checkJESTotal = false;
     int checkedStoredEcalTree = -1;
     bool PassNIsoRun3NoiseFilters();
+    void FillJetFractions(const TString &prefix, const Jet &jet, double weight);
     void FillReviewCandidate(const TString &region, const TString &state,
                              const Jet &dimuon, const Jet *tag, double weight, bool probe);
 

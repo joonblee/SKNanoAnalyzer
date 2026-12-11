@@ -61,6 +61,7 @@ Usage: source run.sh [options]     (bash run.sh also works)
   --jes-total-check                Compare official Total and the production JES source product in Run 3 MC
   --noise-filter-eff              Count signal events before/after noise filters (12, 40, 70 GeV)
   --jme-review                   Submit jet veto maps and CR yields for data and background MC
+  --jet-fraction-study          Fill dimuon-jet fractions from existing data and MC skims
   --dry-run                      Print commands without building/submitting
   -h, --help
 Examples:
@@ -85,6 +86,7 @@ while (( $# )); do
     --jes-total-check) flag_selection="JESTotalCheck"; shift ;;
     --noise-filter-eff) flag_selection="NoiseFilterEfficiency"; shift ;;
     --jme-review) flag_selection="JMEReview"; shift ;;
+    --jet-fraction-study) flag_selection="JetFractionStudy"; shift ;;
     --jet-veto-map-study) flag_selection="JetVetoMapStudy"; shift ;;
     --dry-run) dry_run=true; shift ;;
     -h|--help) print_usage; exit 0 ;;
@@ -114,7 +116,7 @@ for selection in "${selections[@]}"; do
     nominal|Nominal) expanded=("") ;;
     all) expanded=("" "RunSyst" "RunXSecSyst") ;;
     cutflow) expanded=("Cutflow") ;;
-    Cutflow|JetVetoMapStudy|JMEReview|NoiseFilterEfficiency|JESTotalCheck|RunSyst|RunXSecSyst|MuonIDEfficiency|TriggerEfficiency) expanded=("$selection") ;;
+    Cutflow|JetVetoMapStudy|JMEReview|JetFractionStudy|NoiseFilterEfficiency|JESTotalCheck|RunSyst|RunXSecSyst|MuonIDEfficiency|TriggerEfficiency) expanded=("$selection") ;;
     *) echo "[ERROR] Unknown flag: $selection" >&2; exit 2 ;;
   esac
   for flag in "${expanded[@]}"; do
@@ -252,8 +254,8 @@ for trig in "${TriggerSets[@]}"; do
           --userflags Cutflow "${extra_args[@]}" -i "$sig_input"
         continue
       fi
-      if [[ "$flag" == "JMEReview" ]]; then
-        if [[ "$era" != 202* ]]; then echo "[ERROR] Use SKFlatAnalyzer for Run 2 JMEReview" >&2; exit 2; fi
+      if [[ "$flag" == "JMEReview" || "$flag" == "JetFractionStudy" ]]; then
+        if [[ "$era" != 202* ]]; then echo "[ERROR] Use SKFlatAnalyzer for Run 2 $flag" >&2; exit 2; fi
         [[ -z "$batchname" ]] || cmd_common+=(--batchname "$batchname")
         # The NLO DY pair and nominal TTLL each provide their full cross section.
         # Exclude the alternative DY generator and independently normalised TTLL extension.
@@ -262,9 +264,9 @@ for trig in "${TriggerSets[@]}"; do
         if (( ${#backgrounds[@]} == 0 )); then echo "[ERROR] No background samples in $mcset" >&2; exit 2; fi
         mc_input=$(IFS=,; echo "${backgrounds[*]}")
         review_input="$dataset,$mc_input"
-        if $UseSkim; then review_input=$(prefix_input "$review_input" "${skim}_"); fi
-        submit_job "log/submit_${era}_JMEReview.log" "${cmd_common[@]}" \
-          --userflags JMEReview "${extra_args[@]}" -i "$review_input"
+        if $UseSkim || [[ "$flag" == "JetFractionStudy" ]]; then review_input=$(prefix_input "$review_input" "${skim}_"); fi
+        submit_job "log/submit_${era}_${flag}.log" "${cmd_common[@]}" \
+          --userflags "$flag" "${extra_args[@]}" -i "$review_input"
         continue
       fi
       if [[ "$flag" == "JetVetoMapStudy" ]]; then

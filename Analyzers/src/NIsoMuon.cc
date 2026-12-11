@@ -332,6 +332,9 @@ void NIsoMuon::initializeAnalyzer() {
         FillHist("NoiseFilterEfficiency/Counts", 0., 0., 2, -0.5, 1.5);
         return;
     }
+    runJetFractionStudy = HasFlag("JetFractionStudy");
+    if (runJetFractionStudy && (Run != 3 || Userflags.size() != 1))
+        throw std::runtime_error("Use JetFractionStudy alone on Run 3 Nano inputs");
     runJMEReview = HasFlag("JMEReview");
     if (runJMEReview) {
         if (Userflags.size() != 1 || Run != 3)
@@ -854,6 +857,9 @@ void NIsoMuon::RunVariation(
             if (category == Category::LightJet && sign == DileptonSign::SS) {
                 continue;
             }
+            if (runJetFractionStudy &&
+                !((sign == DileptonSign::OS && category == Category::LightJet) ||
+                  (sign == DileptonSign::SS && category == Category::BJet))) continue;
             if (runJMEReview && IsDATA && category == Category::BJet && sign == DileptonSign::OS)
                 continue;
             if (MCSample.Contains("Zp") &&
@@ -905,6 +911,13 @@ void NIsoMuon::RunVariation(
                 theoryWeight
             );
 
+            if (runJetFractionStudy) {
+                if (11.f < dimuonMass && dimuonMass < 80.f) {
+                    const TString path = "JetFractionStudy/" + SignName(sign) + "_" + CategoryName(category) + "/";
+                    FillJetFractions(path, dimuonJet, weight);
+                }
+                continue;
+            }
             if (runJMEReview) {
                 if (dimuonMass > 11.f && dimuonMass < 80.f) {
                     FillReviewCandidate(SignName(sign) + "_" + CategoryName(category), systSuffix,
@@ -1516,6 +1529,13 @@ void NIsoMuon::FillFiducialReco(float dimuonMass, float weight, float lumi) {
              dimuonMass, weight, 7500, 0., 150.);
 }
 
+void NIsoMuon::FillJetFractions(const TString &prefix, const Jet &jet, double weight) {
+    FillHist(prefix + "muEF", jet.muEF(), weight, 50, 0., 1.01);
+    FillHist(prefix + "chEmEF", jet.chEmEF(), weight, 50, 0., 1.01);
+    FillHist(prefix + "neHEF", jet.neHEF(), weight, 50, 0., 1.01);
+    FillHist(prefix + "neEmEF", jet.neEmEF(), weight, 50, 0., 1.01);
+}
+
 void NIsoMuon::FillReviewCandidate(const TString &region, const TString &state,
                                     const Jet &dimuon, const Jet *tag,
                                     double weight, bool probe) {
@@ -1528,10 +1548,7 @@ void NIsoMuon::FillReviewCandidate(const TString &region, const TString &state,
     };
     fillMap("dimuon", dimuon);
     if (state == "on" && (region == "OS_LightJet" || region == "SS_BJet")) {
-      FillHist(path + "_muEF", dimuon.muEF(), weight, 50, 0., 1.01);
-      FillHist(path + "_chEmEF", dimuon.chEmEF(), weight, 50, 0., 1.01);
-      FillHist(path + "_neHEF", dimuon.neHEF(), weight, 50, 0., 1.01);
-      FillHist(path + "_neEmEF", dimuon.neEmEF(), weight, 50, 0., 1.01);
+        FillJetFractions(path + "_", dimuon, weight);
     }
     if (tag) fillMap("tag", *tag);
     if (state == "off") {
