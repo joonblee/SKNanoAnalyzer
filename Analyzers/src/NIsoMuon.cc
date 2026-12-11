@@ -1527,6 +1527,12 @@ void NIsoMuon::FillReviewCandidate(const TString &region, const TString &state,
                           48, -2.4, 2.4, 72, -3.141592653589794, 3.141592653589794);
     };
     fillMap("dimuon", dimuon);
+    if (state == "on" && (region == "OS_LightJet" || region == "SS_BJet")) {
+      FillHist(path + "_muEF", dimuon.muEF(), weight, 50, 0., 1.01);
+      FillHist(path + "_chEmEF", dimuon.chEmEF(), weight, 50, 0., 1.01);
+      FillHist(path + "_neHEF", dimuon.neHEF(), weight, 50, 0., 1.01);
+      FillHist(path + "_neEmEF", dimuon.neEmEF(), weight, 50, 0., 1.01);
+    }
     if (tag) fillMap("tag", *tag);
     if (state == "off") {
         const bool masked = myCorr->IsJetVetoZone(dimuon.Eta(), dimuon.Phi(), "jetvetomap");
