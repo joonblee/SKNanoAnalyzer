@@ -1489,14 +1489,12 @@ void NIsoMuon::executeEvent() {
     }
 
     // Apply the JME veto-map prescription before the physics selection.
-    // PF-muon-overlap jets (DeltaR < 0.2) are deliberately excluded from the
-    // veto-map probe, following the JME/SKNano prescription.  This is important
-    // here because a muon-containing jet is an analysis object rather than a
-    // jet that should be lepton-cleaned away.
     RVec<Jet> cleanedJets;
     cleanedJets.reserve(allJets.size());
 
     if (Run == 2) {
+        const auto vetoMap = (DataEra == "2016preVFP" || DataEra == "2016postVFP")
+            ? "jetvetomap_all" : "jetvetomap";
         // Run 2: remove only a jet that satisfies the loose veto-map probe
         // selection and lies in a vetoed detector region.
         for (const auto &jet : allJets) {
@@ -1515,30 +1513,18 @@ void NIsoMuon::executeEvent() {
             }
 
             if (probeVetoMap &&
-                myCorr->IsJetVetoZone(jet.Eta(), jet.Phi(), "jetvetomap")) {
+                myCorr->IsJetVetoZone(jet.Eta(), jet.Phi(), vetoMap)) {
                 continue;
             }
             cleanedJets.push_back(jet);
         }
     } else {
-        // Run 3: reject the complete event if any eligible non-muon-overlap
-        // jet is in the veto map.  Otherwise retain the original jet collection.
+        // Run 3: reject events containing a masked tight-lepton-veto probe.
         bool vetoEvent = false;
         for (const auto &jet : allJets) {
-            bool probeVetoMap = jet.Pt() > 15.0f;
-            probeVetoMap = probeVetoMap && std::fabs(jet.Eta()) < 5.0f;
-            probeVetoMap = probeVetoMap && jet.PassID(Jet::JetID::TIGHT);
-            probeVetoMap = probeVetoMap &&
-                (jet.chEmEF() + jet.neEmEF() < 0.9f);
-
-            for (const auto &muon : allMuons) {
-                if (jet.DeltaR(muon) < 0.2f) {
-                    probeVetoMap = false;
-                    break;
-                }
-            }
-
-            if (probeVetoMap &&
+            if (jet.Pt() > 15.0f && std::fabs(jet.Eta()) < 5.0f &&
+                jet.PassID(Jet::JetID::TIGHTLEPVETO) &&
+                jet.chEmEF() + jet.neEmEF() < 0.9f &&
                 myCorr->IsJetVetoZone(jet.Eta(), jet.Phi(), "jetvetomap")) {
                 vetoEvent = true;
                 break;
