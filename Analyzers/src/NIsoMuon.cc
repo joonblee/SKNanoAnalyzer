@@ -1493,8 +1493,6 @@ void NIsoMuon::executeEvent() {
     cleanedJets.reserve(allJets.size());
 
     if (Run == 2) {
-        const auto vetoMap = (DataEra == "2016preVFP" || DataEra == "2016postVFP")
-            ? "jetvetomap_all" : "jetvetomap";
         // Run 2: remove only a jet that satisfies the loose veto-map probe
         // selection and lies in a vetoed detector region.
         for (const auto &jet : allJets) {
@@ -1513,7 +1511,7 @@ void NIsoMuon::executeEvent() {
             }
 
             if (probeVetoMap &&
-                myCorr->IsJetVetoZone(jet.Eta(), jet.Phi(), vetoMap)) {
+                myCorr->IsJetVetoZone(jet.Eta(), jet.Phi(), "jetvetomap")) {
                 continue;
             }
             cleanedJets.push_back(jet);
